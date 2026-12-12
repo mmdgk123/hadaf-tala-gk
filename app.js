@@ -16,7 +16,7 @@ let openHistory = new Set();
 function starter() {
   return {
     accounts: [
-      { id: uid(), name: 'پراپ فنفیکس', type: 'پراپ', start: 1000, goal: 1100, goldPct: 80, keep: 1000 },
+      { id: uid(), name: 'پراپ فنفیکس', type: 'پراپ', start: 1000, goal: 1100, goldPct: 80, keep: 1000, ddDaily: 5, ddTotal: 12 },
       { id: uid(), name: 'ولت واقعی', type: 'ولت واقعی', start: 35.51, goal: 80, goldPct: 80, keep: 40 },
       { id: uid(), name: 'تتر', type: 'کیف پول', start: 0, goal: 100, goldPct: 80, keep: 0 }
     ],
@@ -41,6 +41,39 @@ function entryDelta(e) {
 }
 function balance(acc) {
   return acc.start + state.entries.filter(e => e.accountId === acc.id).reduce((s, e) => s + entryDelta(e), 0);
+}
+function ddOf(acc) {
+  return { daily: acc.ddDaily ?? 5, total: acc.ddTotal ?? 12 };
+}
+function ddClass(ratio, remain) {
+  if (remain <= 0 || ratio < 0.25) return 'danger';
+  if (ratio <= 0.5) return 'warn';
+  return 'ok';
+}
+function ddLine(label, remain, allowance) {
+  const ratio = allowance > 0 ? remain / allowance : 0;
+  const cls = ddClass(ratio, remain);
+  const w = Math.max(0, Math.min(100, ratio * 100));
+  const amt = (remain < 0 ? '−' : '') + fmt(Math.abs(remain));
+  return `<div class="dd-line">
+    <div class="dd-row"><span>${label}</span><b class="${cls}">${amt}</b></div>
+    <div class="dd-bar"><div class="${cls}" style="width:${w}%"></div></div>
+  </div>`;
+}
+function propDdHtml(acc, bal) {
+  const dd = ddOf(acc);
+  const totalAllowance = acc.start * dd.total / 100;
+  const remainTotal = bal - (acc.start - totalAllowance);
+  const dailyAllowance = acc.start * dd.daily / 100;
+  const dayDelta = state.entries
+    .filter(e => e.accountId === acc.id && e.date === today())
+    .reduce((s, e) => s + entryDelta(e), 0);
+  const dayOpen = bal - dayDelta;
+  const remainDaily = bal - (dayOpen - dailyAllowance);
+  return `<div class="dd-box">
+    ${ddLine('مانده تا دراداون روزانه', remainDaily, dailyAllowance)}
+    ${ddLine('مانده تا کال شدن', remainTotal, totalAllowance)}
+  </div>`;
 }
 
 let toastTimer;
@@ -85,6 +118,7 @@ function render() {
              <button class="btn primary wide" data-act="goalWithdraw" data-id="${acc.id}">ثبت برداشت و هدف جدید</button>
            </div>`
         : `<div class="remaining">مانده تا هدف: <b>${fmt(remain)}</b></div>`}
+      ${acc.type === 'پراپ' ? propDdHtml(acc, bal) : ''}
       <div class="acc-btns">
         <button class="btn small" data-act="trade" data-id="${acc.id}">📈 معامله</button>
         <button class="btn small" data-act="move" data-id="${acc.id}">⇅ واریز/برداشت</button>
@@ -150,7 +184,7 @@ const numInput = (name, ph, val = '') =>
 /* ---------- account form ---------- */
 function accountForm(acc) {
   const isNew = !acc;
-  acc = acc || { name: '', type: 'پراپ', start: '', goal: '', goldPct: '', keep: '' };
+  acc = acc || { name: '', type: 'پراپ', start: '', goal: '', goldPct: '', keep: '', ddDaily: 5, ddTotal: 12 };
   openSheet(isNew ? 'حساب جدید' : 'ویرایش حساب', `
     ${field('اسم حساب', `<input name="name" type="text" placeholder="مثلاً پراپ فنفیکس" value="${esc(acc.name)}" autocomplete="off">`)}
     ${field('نوع حساب', `<select name="type">${TYPES.map(t => `<option ${t === acc.type ? 'selected' : ''}>${t}</option>`).join('')}</select>`)}
@@ -162,6 +196,10 @@ function accountForm(acc) {
       ${field('درصد تبدیل به طلا', numInput('goldPct', '80', acc.goldPct), 'خالی بذاری ۸۰٪ حساب میشه')}
       ${field('بعد هدف تو حساب بمونه ($)', numInput('keep', 'مثل موجودی شروع', acc.keep), 'خالی بذاری = موجودی شروع')}
     </div>
+    <div class="field-row" id="ddFields">
+      ${field('دراداون روزانه ٪', numInput('ddDaily', '5', acc.ddDaily ?? 5))}
+      ${field('دراداون کل ٪', numInput('ddTotal', '12', acc.ddTotal ?? 12))}
+    </div>
     <button class="btn primary" type="submit">${isNew ? 'ساختن حساب' : 'ذخیره'}</button>
     ${isNew ? '' : '<button class="btn danger-wide" type="button" id="delAcc">حذف حساب</button>'}
   `, fd => {
@@ -172,15 +210,25 @@ function accountForm(acc) {
     if (goal === null || goal <= 0) return toast('هدف رو بنویس');
     const goldPct = num(fd.get('goldPct'));
     const keep = num(fd.get('keep'));
+    const ddDaily = num(fd.get('ddDaily'));
+    const ddTotal = num(fd.get('ddTotal'));
     const data = {
       name, type: fd.get('type'), start, goal,
       goldPct: goldPct === null ? 80 : Math.max(0, Math.min(100, goldPct)),
-      keep: keep === null ? start : keep
+      keep: keep === null ? start : keep,
+      ddDaily: ddDaily === null ? 5 : Math.max(0, Math.min(100, ddDaily)),
+      ddTotal: ddTotal === null ? 12 : Math.max(0, Math.min(100, ddTotal))
     };
     if (isNew) { state.accounts.push({ id: uid(), ...data }); toast('حساب ساخته شد ✅'); }
     else { Object.assign(acc, data); toast('ذخیره شد ✅'); }
     save(); closeSheet(); render(); buzz();
   });
+  const form = $('#sheetForm');
+  const typeSel = form.querySelector('select[name=type]');
+  const ddFields = form.querySelector('#ddFields');
+  const paintDd = () => { ddFields.style.display = typeSel.value === 'پراپ' ? '' : 'none'; };
+  typeSel.addEventListener('change', paintDd);
+  paintDd();
   const del = $('#delAcc');
   if (del) del.onclick = () => {
     if (!confirm(`حساب «${acc.name}» و همه تاریخچه‌ش حذف بشه؟`)) return;
