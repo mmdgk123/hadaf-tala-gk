@@ -16,9 +16,9 @@ let openHistory = new Set();
 function starter() {
   return {
     accounts: [
-      { id: uid(), name: 'پراپ فنفیکس', type: 'پراپ', start: 1000, goal: 1100, goldPct: 80, keep: 1000, ddDaily: 5, ddTotal: 12 },
-      { id: uid(), name: 'ولت واقعی', type: 'ولت واقعی', start: 35.51, goal: 80, goldPct: 80, keep: 40 },
-      { id: uid(), name: 'تتر', type: 'کیف پول', start: 0, goal: 100, goldPct: 80, keep: 0 }
+      { id: uid(), name: 'پراپ فنفیکس', type: 'پراپ', start: 1000, goal: 1100, keep: 1000, ddDaily: 5, ddTotal: 12 },
+      { id: uid(), name: 'ولت واقعی', type: 'ولت واقعی', start: 35.51, goal: 80, keep: 40 },
+      { id: uid(), name: 'تتر', type: 'کیف پول', start: 0, goal: 100, keep: 0 }
     ],
     entries: []
   };
@@ -101,8 +101,6 @@ function render() {
     const reached = acc.goal > 0 && bal >= acc.goal;
     const remain = Math.max(0, acc.goal - bal);
     const withdrawable = Math.max(0, bal - acc.keep);
-    const goldShare = withdrawable * (acc.goldPct / 100);
-    const rest = withdrawable - goldShare;
     return `<article class="account ${reached ? 'reached' : ''}" style="animation-delay:${i * 60}ms">
       <div class="acc-head"><span class="acc-name">${esc(acc.name)}</span><span class="acc-type">${esc(acc.type)}</span></div>
       <div class="acc-balance">${fmt(bal)}</div>
@@ -111,9 +109,7 @@ function render() {
       ${reached
         ? `<div class="goal-plan">
              <div class="gp-title">هدف رسید 🎯</div>
-             <div class="gp-row"><span>مبلغ قابل برداشت</span><b>${fmt(withdrawable)}</b></div>
-             <div class="gp-row"><span>🪙 تبدیل به طلا (${fmtPct(acc.goldPct)})</span><b>${fmt(goldShare)}</b></div>
-             <div class="gp-row"><span>بقیه</span><b>${fmt(rest)}</b></div>
+             <div class="gp-row"><span>🪙 مبلغ برداشت و تبدیل به طلا</span><b>${fmt(withdrawable)}</b></div>
              <div class="gp-row"><span>میمونه تو حساب</span><b>${fmt(acc.keep)}</b></div>
              <button class="btn primary wide" data-act="goalWithdraw" data-id="${acc.id}">ثبت برداشت و هدف جدید</button>
            </div>`
@@ -184,7 +180,7 @@ const numInput = (name, ph, val = '') =>
 /* ---------- account form ---------- */
 function accountForm(acc) {
   const isNew = !acc;
-  acc = acc || { name: '', type: 'پراپ', start: '', goal: '', goldPct: '', keep: '', ddDaily: 5, ddTotal: 12 };
+  acc = acc || { name: '', type: 'پراپ', start: '', goal: '', keep: '', ddDaily: 5, ddTotal: 12 };
   openSheet(isNew ? 'حساب جدید' : 'ویرایش حساب', `
     ${field('اسم حساب', `<input name="name" type="text" placeholder="مثلاً پراپ فنفیکس" value="${esc(acc.name)}" autocomplete="off">`)}
     ${field('نوع حساب', `<select name="type">${TYPES.map(t => `<option ${t === acc.type ? 'selected' : ''}>${t}</option>`).join('')}</select>`)}
@@ -192,10 +188,7 @@ function accountForm(acc) {
       ${field('موجودی شروع ($)', numInput('start', '1000', acc.start))}
       ${field('هدف ($)', numInput('goal', '1100', acc.goal))}
     </div>
-    <div class="field-row">
-      ${field('درصد تبدیل به طلا', numInput('goldPct', '80', acc.goldPct), 'خالی بذاری ۸۰٪ حساب میشه')}
-      ${field('بعد هدف تو حساب بمونه ($)', numInput('keep', 'مثل موجودی شروع', acc.keep), 'خالی بذاری = موجودی شروع')}
-    </div>
+    ${field('بعد هدف تو حساب بمونه ($)', numInput('keep', 'مثل موجودی شروع', acc.keep), 'خالی بذاری = موجودی شروع')}
     <div class="field-row" id="ddFields">
       ${field('دراداون روزانه ٪', numInput('ddDaily', '5', acc.ddDaily ?? 5))}
       ${field('دراداون کل ٪', numInput('ddTotal', '12', acc.ddTotal ?? 12))}
@@ -208,13 +201,11 @@ function accountForm(acc) {
     if (!name) return toast('اسم حساب رو بنویس');
     if (start === null) return toast('موجودی شروع رو بنویس');
     if (goal === null || goal <= 0) return toast('هدف رو بنویس');
-    const goldPct = num(fd.get('goldPct'));
     const keep = num(fd.get('keep'));
     const ddDaily = num(fd.get('ddDaily'));
     const ddTotal = num(fd.get('ddTotal'));
     const data = {
       name, type: fd.get('type'), start, goal,
-      goldPct: goldPct === null ? 80 : Math.max(0, Math.min(100, goldPct)),
       keep: keep === null ? start : keep,
       ddDaily: ddDaily === null ? 5 : Math.max(0, Math.min(100, ddDaily)),
       ddTotal: ddTotal === null ? 12 : Math.max(0, Math.min(100, ddTotal))
