@@ -1,4 +1,4 @@
-const CACHE = 'hadaf-tala-v1';
+const CACHE = 'hadaf-tala-v2';
 const ASSETS = ['./', 'index.html', 'styles.css', 'app.js', 'manifest.webmanifest', 'icon.svg'];
 
 self.addEventListener('install', e => {

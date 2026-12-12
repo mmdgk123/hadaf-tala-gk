@@ -2,7 +2,7 @@
 :root {
   --bg: #0e1116; --card: #171c24; --card2: #1e2530; --line: #2a3342;
   --text: #f2f4f8; --muted: #9aa7ba; --gold: #f5c542; --gold2: #d99a16;
-  --green: #2ecc71; --red: #ff5a5a; --blue: #4da3ff; --radius: 18px;
+  --green: #2ecc71; --red: #ff5a5a; --amber: #ffb020; --blue: #4da3ff; --radius: 18px;
 }
 html, body { margin: 0; padding: 0; }
 body {
@@ -66,6 +66,21 @@ h1 { font-size: 22px; margin: 0; font-weight: 800; }
 }
 .remaining { font-size: 14.5px; color: var(--muted); }
 .remaining b { color: var(--text); }
+.dd-box {
+  margin-top: 12px; background: var(--card2); border: 1px solid var(--line);
+  border-radius: 14px; padding: 11px 13px 3px;
+}
+.dd-line { margin-bottom: 9px; }
+.dd-row { display: flex; justify-content: space-between; align-items: baseline; font-size: 14px; color: var(--muted); }
+.dd-row b { font-weight: 800; font-size: 15px; }
+.dd-row b.ok { color: var(--green); }
+.dd-row b.warn { color: var(--amber); }
+.dd-row b.danger { color: var(--red); }
+.dd-bar { height: 7px; background: rgba(255,255,255,.07); border-radius: 999px; overflow: hidden; margin-top: 6px; }
+.dd-bar > div { height: 100%; border-radius: 999px; transition: width .7s cubic-bezier(.2,.9,.3,1); will-change: width; }
+.dd-bar > div.ok { background: var(--green); }
+.dd-bar > div.warn { background: var(--amber); }
+.dd-bar > div.danger { background: var(--red); }
 .goal-plan {
   margin-top: 12px; background: rgba(245,197,66,.09); border: 1px dashed rgba(245,197,66,.55);
   border-radius: 14px; padding: 12px 14px; animation: pop .4s cubic-bezier(.2,1.4,.4,1) both;
