@@ -164,9 +164,9 @@ function renderCoin() {
   const el = $('#coinBody');
   if (!el) return;
   if (!rates) { el.innerHTML = '<div class="hist-empty">نرخ سکه در دسترس نیست</div>'; return; }
-  const wallets = state.accounts.filter(a => a.type === 'کیف پول');
-  const trust = wallets.find(a => a.name === 'تراست ولت') || wallets[0];
-  const tether = trust ? balance(trust) : 0;
+  const exchanges = state.accounts.filter(a => a.type === 'صرافی');
+  const bitpin = exchanges.find(a => a.name === 'بیت‌پین') || exchanges[0];
+  const tether = bitpin ? balance(bitpin) : 0;
   const coin = rates.coinToman, dollar = rates.dollarToman;
   const mine = tether * dollar;
   const remainT = Math.max(0, coin - mine);
@@ -176,7 +176,7 @@ function renderCoin() {
   const usdt = n => n.toLocaleString('fa-IR', { maximumFractionDigits: 2 }) + ' تتر';
   el.innerHTML = `
     <div class="gp-row"><span>سکه یک گرمی (تقریبی)</span><b>${tom(coin)}</b></div>
-    <div class="gp-row"><span>موجودی تراست ولت</span><b>${tom(mine)} (${usdt(tether)})</b></div>
+    <div class="gp-row"><span>موجودی ${bitpin ? esc(bitpin.name) : 'بیت‌پین'}</span><b>${tom(mine)} (${usdt(tether)})</b></div>
     <div class="progress"><div style="width:${pct}%"></div></div>
     ${remainT <= 0
       ? '<div class="remaining">به سکه رسیدی 🎯</div>'
@@ -537,6 +537,15 @@ function fetchRates() {
       const g = d && d.items && d.items.geram18 && d.items.geram18.p;
       const dl = d && d.items && d.items.price_dollar_rl && d.items.price_dollar_rl.p;
       if (g && dl) { rates = { coinToman: g / 10, dollarToman: dl / 10 }; renderCoin(); }
+      const tomFmt = n => Math.round(n).toLocaleString('fa-IR') + ' تومان';
+      if (dl) $('#dollarPrice').textContent = tomFmt(dl / 10);
+      const th = d && d.items && ((d.items['crypto-tether-irr'] && d.items['crypto-tether-irr'].p)
+        || (d.items.tether && d.items.tether.p) || (d.items.price_tether && d.items.price_tether.p));
+      if (th) { $('#tetherPrice').textContent = tomFmt(th / 10); }
+      else if (dl) {
+        $('#tetherPrice').textContent = tomFmt(dl / 10);
+        $('#tetherLabel').textContent = '💵 تتر (تقریبی)';
+      }
     })
     .catch(() => {});
 }
