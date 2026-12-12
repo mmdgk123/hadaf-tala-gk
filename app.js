@@ -14,6 +14,7 @@ const faDate = d => { try { return new Date(d + 'T00:00:00').toLocaleDateString(
 let state = load();
 let openHistory = new Set();
 let statsFilter = 'all';
+let rates = null;
 
 function starter() {
   return {
@@ -123,6 +124,51 @@ function statsHtml() {
   }
   return `<h2 class="stats-title">📊 آمار عملکرد</h2><div class="chips">${chips}</div>${body}`;
 }
+function chartHtml(acc) {
+  const list = state.entries.filter(e => e.accountId === acc.id)
+    .slice().sort((a, b) => (a.date + a.id).localeCompare(b.date + b.id));
+  if (list.length < 2)
+    return '<div class="chart-box"><div class="chart-title">📈 نمودار رشد بالانس</div><div class="hist-empty">داده کافی نیست</div></div>';
+  let run = acc.start;
+  const pts = [run];
+  list.forEach(e => { run += entryDelta(e); pts.push(run); });
+  const min = Math.min(...pts), max = Math.max(...pts);
+  const range = (max - min) || 1;
+  const W = 300, H = 80, pad = 6;
+  const xy = pts.map((v, i) => [pad + i * (W - 2 * pad) / (pts.length - 1), H - pad - (v - min) / range * (H - 2 * pad)]);
+  const line = xy.map(p => p[0].toFixed(1) + ',' + p[1].toFixed(1)).join(' ');
+  const area = `M${xy[0][0].toFixed(1)},${H} ` + xy.map(p => `L${p[0].toFixed(1)},${p[1].toFixed(1)}`).join(' ') + ` L${xy[xy.length - 1][0].toFixed(1)},${H} Z`;
+  const cls = pts[pts.length - 1] >= pts[0] ? 'up' : 'down';
+  return `<div class="chart-box">
+    <div class="chart-title">📈 نمودار رشد بالانس</div>
+    <svg class="chart ${cls}" viewBox="0 0 ${W} ${H}" preserveAspectRatio="none">
+      <path class="area" d="${area}"></path>
+      <polyline class="line" points="${line}"></polyline>
+    </svg>
+    <div class="chart-labels"><span>کمینه ${fmt(min)}</span><span>بیشینه ${fmt(max)}</span><span>الان ${fmt(pts[pts.length - 1])}</span></div>
+  </div>`;
+}
+function renderCoin() {
+  const el = $('#coinBody');
+  if (!el) return;
+  if (!rates) { el.innerHTML = '<div class="hist-empty">نرخ سکه در دسترس نیست</div>'; return; }
+  const tether = state.accounts.filter(a => a.type === 'کیف پول' || a.type === 'صرافی')
+    .reduce((s, a) => s + balance(a), 0);
+  const coin = rates.coinToman, dollar = rates.dollarToman;
+  const mine = tether * dollar;
+  const remainT = Math.max(0, coin - mine);
+  const remainU = dollar > 0 ? remainT / dollar : 0;
+  const pct = coin > 0 ? Math.max(0, Math.min(100, mine / coin * 100)) : 0;
+  const tom = n => Math.round(n).toLocaleString('fa-IR') + ' تومان';
+  const usdt = n => n.toLocaleString('fa-IR', { maximumFractionDigits: 2 }) + ' تتر';
+  el.innerHTML = `
+    <div class="gp-row"><span>سکه یک گرمی (تقریبی)</span><b>${tom(coin)}</b></div>
+    <div class="gp-row"><span>تتر تو</span><b>${tom(mine)} (${usdt(tether)})</b></div>
+    <div class="progress"><div style="width:${pct}%"></div></div>
+    ${remainT <= 0
+      ? '<div class="remaining">به سکه رسیدی 🎯</div>'
+      : `<div class="remaining">مانده تا سکه: <b>${tom(remainT)}</b> ≈ <b>${usdt(remainU)}</b></div>`}`;
+}
 
 let toastTimer;
 function toast(msg) {
@@ -167,6 +213,7 @@ function render() {
       ${goalHtml}
       ${acc.type === 'پراپ' ? propDdHtml(acc, bal) : ''}
       ${dayLineHtml(acc)}
+      ${chartHtml(acc)}
       <div class="acc-btns">
         <button class="btn small" data-act="trade" data-id="${acc.id}">📈 معامله</button>
         <button class="btn small" data-act="move" data-id="${acc.id}">⇅ واریز/برداشت</button>
@@ -177,6 +224,7 @@ function render() {
     </article>`;
   }).join('');
   $('#stats').innerHTML = statsHtml();
+  renderCoin();
 }
 
 function historyHtml(acc) {
@@ -470,3 +518,17 @@ function fetchPrices() {
 }
 fetchPrices();
 setInterval(fetchPrices, 60000);
+
+/* ---------- coin goal rates (his hesabdari-rates repo) ---------- */
+function fetchRates() {
+  fetch('https://raw.githubusercontent.com/mmdgk123/hesabdari-rates/main/rates.json')
+    .then(r => r.json())
+    .then(d => {
+      const g = d && d.items && d.items.geram18 && d.items.geram18.p;
+      const dl = d && d.items && d.items.price_dollar_rl && d.items.price_dollar_rl.p;
+      if (g && dl) { rates = { coinToman: g / 10, dollarToman: dl / 10 }; renderCoin(); }
+    })
+    .catch(() => {});
+}
+fetchRates();
+setInterval(fetchRates, 300000);
