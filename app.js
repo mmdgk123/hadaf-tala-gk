@@ -1,6 +1,7 @@
 'use strict';
 const KEY = 'hadaf-tala-v1';
 const TYPES = ['پراپ', 'ولت واقعی', 'کیف پول', 'صرافی'];
+const PHASES = { p1: 'مرحله اول', p2: 'مرحله دوم', funded: 'حساب واقعی' };
 const $ = s => document.querySelector(s);
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const num = v => { const n = parseFloat(String(v).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/,/g, '.')); return isNaN(n) ? null : n; };
@@ -12,11 +13,12 @@ const faDate = d => { try { return new Date(d + 'T00:00:00').toLocaleDateString(
 
 let state = load();
 let openHistory = new Set();
+let statsFilter = 'all';
 
 function starter() {
   return {
     accounts: [
-      { id: uid(), name: 'پراپ فنفیکس', type: 'پراپ', start: 1000, goal: 1100, keep: 1000, ddDaily: 5, ddTotal: 12 },
+      { id: uid(), name: 'پراپ فنفیکس', type: 'پراپ', start: 1000, goal: 1100, keep: 1000, ddDaily: 5, ddTotal: 12, phase: 'p1', maxTrades: 2, lossCap: 20 },
       { id: uid(), name: 'ولت واقعی', type: 'ولت واقعی', start: 35.51, goal: 80, keep: 40 },
       { id: uid(), name: 'تتر', type: 'کیف پول', start: 0, goal: 100, keep: 0 }
     ],
@@ -75,6 +77,52 @@ function propDdHtml(acc, bal) {
     ${ddLine('مانده تا کال شدن', remainTotal, totalAllowance)}
   </div>`;
 }
+const signed = n => (n < 0 ? '−' : n > 0 ? '+' : '') + fmt(Math.abs(n));
+function dayLineHtml(acc) {
+  if (acc.type !== 'پراپ' && acc.type !== 'ولت واقعی') return '';
+  const maxT = acc.maxTrades ?? 2;
+  const cap = acc.lossCap ?? 20;
+  const trades = state.entries.filter(e => e.accountId === acc.id && e.kind === 'trade' && e.date === today());
+  const net = trades.reduce((s, e) => s + (e.result || 0), 0);
+  const done = trades.length >= maxT || net <= -cap;
+  return `${done ? '<div class="day-banner">🛑 روز تمومه</div>' : ''}
+    <div class="day-line ${done ? 'done' : ''}">
+      <span>ترید امروز: ${trades.length.toLocaleString('fa-IR')} از ${maxT.toLocaleString('fa-IR')}</span>
+      <span class="${net >= 0 ? 'pos' : 'neg'}">${signed(net)}</span>
+    </div>`;
+}
+function statsHtml() {
+  const chips = [`<button class="chip ${statsFilter === 'all' ? 'on' : ''}" data-act="statsFilter" data-id="all">همه</button>`]
+    .concat(state.accounts.map(a =>
+      `<button class="chip ${statsFilter === a.id ? 'on' : ''}" data-act="statsFilter" data-id="${a.id}">${esc(a.name)}</button>`)).join('');
+  const trades = state.entries.filter(e => e.kind === 'trade' && (statsFilter === 'all' || e.accountId === statsFilter));
+  let body;
+  if (!trades.length) {
+    body = '<div class="hist-empty">هنوز معامله‌ای ثبت نشده</div>';
+  } else {
+    const wins = trades.filter(t => t.result > 0);
+    const losses = trades.filter(t => t.result < 0);
+    const avgWin = wins.length ? wins.reduce((s, t) => s + t.result, 0) / wins.length : 0;
+    const avgLoss = losses.length ? Math.abs(losses.reduce((s, t) => s + t.result, 0) / losses.length) : 0;
+    const net = trades.reduce((s, t) => s + t.result, 0);
+    const byDay = {};
+    trades.forEach(t => { byDay[t.date] = (byDay[t.date] || 0) + t.result; });
+    const days = Object.entries(byDay).sort((a, b) => b[1] - a[1]);
+    const best = days[0], worst = days[days.length - 1];
+    const tile = (l, v, cls = '') => `<div class="stat-tile"><span>${l}</span><b class="${cls}">${v}</b></div>`;
+    body = `<div class="stat-grid">
+      ${tile('تعداد ترید', trades.length.toLocaleString('fa-IR'))}
+      ${tile('نرخ برد', fmtPct(wins.length / trades.length * 100))}
+      ${tile('میانگین سود', wins.length ? fmt(avgWin) : '—', 'pos')}
+      ${tile('میانگین ضرر', losses.length ? fmt(avgLoss) : '—', 'neg')}
+      ${tile('ریوارد به ریسک واقعی', avgLoss > 0 ? '۱ : ' + (avgWin / avgLoss).toLocaleString('fa-IR', { maximumFractionDigits: 2 }) : '—')}
+      ${tile('سود خالص', signed(net), net >= 0 ? 'pos' : 'neg')}
+      ${tile('بهترین روز', signed(best[1]) + ' (' + faDate(best[0]) + ')', 'pos')}
+      ${tile('بدترین روز', signed(worst[1]) + ' (' + faDate(worst[0]) + ')', 'neg')}
+    </div>`;
+  }
+  return `<h2 class="stats-title">📊 آمار عملکرد</h2><div class="chips">${chips}</div>${body}`;
+}
 
 let toastTimer;
 function toast(msg) {
@@ -101,9 +149,7 @@ function render() {
     const reached = acc.goal > 0 && bal >= acc.goal;
     const remain = Math.max(0, acc.goal - bal);
     const withdrawable = Math.max(0, bal - acc.keep);
-    return `<article class="account ${reached ? 'reached' : ''}" style="animation-delay:${i * 60}ms">
-      <div class="acc-head"><span class="acc-name">${esc(acc.name)}</span><span class="acc-type">${esc(acc.type)}</span></div>
-      <div class="acc-balance">${fmt(bal)}</div>
+    const goalHtml = acc.goal > 0 ? `
       <div class="acc-goal-line"><span>هدف: ${fmt(acc.goal)}</span><span>${fmtPct(pct)}</span></div>
       <div class="progress"><div style="width:${pct}%"></div></div>
       ${reached
@@ -113,8 +159,14 @@ function render() {
              <div class="gp-row"><span>میمونه تو حساب</span><b>${fmt(acc.keep)}</b></div>
              <button class="btn primary wide" data-act="goalWithdraw" data-id="${acc.id}">ثبت برداشت و هدف جدید</button>
            </div>`
-        : `<div class="remaining">مانده تا هدف: <b>${fmt(remain)}</b></div>`}
+        : `<div class="remaining">مانده تا هدف: <b>${fmt(remain)}</b></div>`}`
+      : '<div class="remaining">حساب واقعی — بدون هدف سود</div>';
+    return `<article class="account ${reached ? 'reached' : ''}" style="animation-delay:${i * 60}ms">
+      <div class="acc-head"><span class="acc-name">${esc(acc.name)}</span><span class="acc-type">${esc(acc.type)}${acc.type === 'پراپ' ? ' • ' + (PHASES[acc.phase ?? 'p1'] || PHASES.p1) : ''}</span></div>
+      <div class="acc-balance">${fmt(bal)}</div>
+      ${goalHtml}
       ${acc.type === 'پراپ' ? propDdHtml(acc, bal) : ''}
+      ${dayLineHtml(acc)}
       <div class="acc-btns">
         <button class="btn small" data-act="trade" data-id="${acc.id}">📈 معامله</button>
         <button class="btn small" data-act="move" data-id="${acc.id}">⇅ واریز/برداشت</button>
@@ -124,6 +176,7 @@ function render() {
       ${openHistory.has(acc.id) ? historyHtml(acc) : ''}
     </article>`;
   }).join('');
+  $('#stats').innerHTML = statsHtml();
 }
 
 function historyHtml(acc) {
@@ -180,10 +233,11 @@ const numInput = (name, ph, val = '') =>
 /* ---------- account form ---------- */
 function accountForm(acc) {
   const isNew = !acc;
-  acc = acc || { name: '', type: 'پراپ', start: '', goal: '', keep: '', ddDaily: 5, ddTotal: 12 };
+  acc = acc || { name: '', type: 'پراپ', start: '', goal: '', keep: '', ddDaily: 5, ddTotal: 12, phase: 'p1', maxTrades: 2, lossCap: 20 };
   openSheet(isNew ? 'حساب جدید' : 'ویرایش حساب', `
     ${field('اسم حساب', `<input name="name" type="text" placeholder="مثلاً پراپ فنفیکس" value="${esc(acc.name)}" autocomplete="off">`)}
     ${field('نوع حساب', `<select name="type">${TYPES.map(t => `<option ${t === acc.type ? 'selected' : ''}>${t}</option>`).join('')}</select>`)}
+    <div id="phaseField">${field('مرحله پراپ', `<select name="phase">${Object.entries(PHASES).map(([v, l]) => `<option value="${v}" ${v === (acc.phase ?? 'p1') ? 'selected' : ''}>${l}</option>`).join('')}</select>`, 'مرحله اول هدف +۱۰٪، مرحله دوم +۵٪ خودکار میشه')}</div>
     <div class="field-row">
       ${field('موجودی شروع ($)', numInput('start', '1000', acc.start))}
       ${field('هدف ($)', numInput('goal', '1100', acc.goal))}
@@ -193,22 +247,33 @@ function accountForm(acc) {
       ${field('دراداون روزانه ٪', numInput('ddDaily', '5', acc.ddDaily ?? 5))}
       ${field('دراداون کل ٪', numInput('ddTotal', '12', acc.ddTotal ?? 12))}
     </div>
+    <div class="field-row" id="limitFields">
+      ${field('حداکثر ترید روزانه', numInput('maxTrades', '2', acc.maxTrades ?? 2))}
+      ${field('سقف ضرر روزانه خودم $', numInput('lossCap', '20', acc.lossCap ?? 20))}
+    </div>
     <button class="btn primary" type="submit">${isNew ? 'ساختن حساب' : 'ذخیره'}</button>
     ${isNew ? '' : '<button class="btn danger-wide" type="button" id="delAcc">حذف حساب</button>'}
   `, fd => {
     const name = String(fd.get('name') || '').trim();
     const start = num(fd.get('start')), goal = num(fd.get('goal'));
+    const type = fd.get('type');
+    const phase = fd.get('phase') || 'p1';
     if (!name) return toast('اسم حساب رو بنویس');
     if (start === null) return toast('موجودی شروع رو بنویس');
-    if (goal === null || goal <= 0) return toast('هدف رو بنویس');
+    if ((goal === null || goal <= 0) && !(type === 'پراپ' && phase === 'funded'))
+      return toast('هدف رو بنویس');
     const keep = num(fd.get('keep'));
     const ddDaily = num(fd.get('ddDaily'));
     const ddTotal = num(fd.get('ddTotal'));
+    const maxTrades = num(fd.get('maxTrades'));
+    const lossCap = num(fd.get('lossCap'));
     const data = {
-      name, type: fd.get('type'), start, goal,
+      name, type, start, goal: goal === null ? 0 : goal, phase,
       keep: keep === null ? start : keep,
       ddDaily: ddDaily === null ? 5 : Math.max(0, Math.min(100, ddDaily)),
-      ddTotal: ddTotal === null ? 12 : Math.max(0, Math.min(100, ddTotal))
+      ddTotal: ddTotal === null ? 12 : Math.max(0, Math.min(100, ddTotal)),
+      maxTrades: maxTrades === null ? 2 : Math.max(1, Math.round(maxTrades)),
+      lossCap: lossCap === null ? 20 : Math.max(0, lossCap)
     };
     if (isNew) { state.accounts.push({ id: uid(), ...data }); toast('حساب ساخته شد ✅'); }
     else { Object.assign(acc, data); toast('ذخیره شد ✅'); }
@@ -216,9 +281,22 @@ function accountForm(acc) {
   });
   const form = $('#sheetForm');
   const typeSel = form.querySelector('select[name=type]');
+  const phaseSel = form.querySelector('select[name=phase]');
   const ddFields = form.querySelector('#ddFields');
-  const paintDd = () => { ddFields.style.display = typeSel.value === 'پراپ' ? '' : 'none'; };
+  const phaseField = form.querySelector('#phaseField');
+  const limitFields = form.querySelector('#limitFields');
+  const paintDd = () => {
+    const isProp = typeSel.value === 'پراپ';
+    ddFields.style.display = isProp ? '' : 'none';
+    phaseField.style.display = isProp ? '' : 'none';
+    limitFields.style.display = (isProp || typeSel.value === 'ولت واقعی') ? '' : 'none';
+  };
   typeSel.addEventListener('change', paintDd);
+  phaseSel.addEventListener('change', () => {
+    const start = num(form.start.value);
+    if (start !== null && phaseSel.value !== 'funded')
+      form.goal.value = String(Math.round(start * (phaseSel.value === 'p1' ? 1.10 : 1.05) * 100) / 100);
+  });
   paintDd();
   const del = $('#delAcc');
   if (del) del.onclick = () => {
@@ -317,6 +395,7 @@ document.addEventListener('click', ev => {
   const btn = ev.target.closest('[data-act]');
   if (!btn) return;
   const { act, id } = btn.dataset;
+  if (act === 'statsFilter') { statsFilter = id; render(); buzz(); return; }
   if (act === 'delEntry') {
     ev.stopPropagation();
     if (!confirm('این مورد حذف بشه؟')) return;
@@ -377,3 +456,17 @@ $('#importFile').addEventListener('change', ev => {
 
 render();
 if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
+
+/* ---------- live prices ---------- */
+function fetchPrices() {
+  const load = (sym, el) => {
+    fetch('https://api.gold-api.com/price/' + sym)
+      .then(r => r.json())
+      .then(d => { if (d && d.price) el.textContent = fmt(d.price); })
+      .catch(() => {});
+  };
+  load('XAU', $('#goldPrice'));
+  load('BTC', $('#btcPrice'));
+}
+fetchPrices();
+setInterval(fetchPrices, 60000);
