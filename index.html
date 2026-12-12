@@ -1,0 +1,57 @@
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<meta name="theme-color" content="#0e1116">
+<title>هدف طلا</title>
+<link rel="manifest" href="manifest.webmanifest">
+<link rel="icon" href="icon.svg" type="image/svg+xml">
+<link rel="apple-touch-icon" href="icon.svg">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<link rel="preconnect" href="https://cdn.jsdelivr.net">
+<link href="https://cdn.jsdelivr.net/gh/rastikerdar/vazirmatn@v33.003/Vazirmatn-font-face.css" rel="stylesheet">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body>
+<header class="topbar">
+  <div class="brand"><span class="brand-icon">🎯</span><h1>هدف طلا</h1></div>
+  <a class="creator" href="https://t.me/mmdGK" target="_blank" rel="noopener">mmdGK</a>
+</header>
+
+<main id="app">
+  <section class="summary">
+    <div class="sum-card gold">
+      <span class="sum-label">مجموع همه حساب‌ها</span>
+      <span class="sum-value" id="totalBalance">$۰</span>
+    </div>
+    <div class="sum-card">
+      <span class="sum-label">مجموع تتر</span>
+      <span class="sum-value" id="totalTether">$۰</span>
+    </div>
+  </section>
+
+  <div class="actions-row">
+    <button class="btn primary" id="addAccountBtn">＋ حساب جدید</button>
+    <button class="btn ghost" id="exportBtn">⬇ پشتیبان</button>
+    <button class="btn ghost" id="importBtn">⬆ بازیابی</button>
+    <input type="file" id="importFile" accept="application/json,.json" hidden>
+  </div>
+
+  <section id="accounts"></section>
+  <p class="empty" id="emptyMsg" hidden>هنوز حسابی نداری. با «حساب جدید» شروع کن.</p>
+</main>
+
+<div class="sheet-backdrop" id="backdrop" hidden></div>
+<section class="sheet" id="sheet" hidden aria-modal="true" role="dialog">
+  <div class="sheet-handle"></div>
+  <h2 id="sheetTitle"></h2>
+  <form id="sheetForm" novalidate></form>
+</section>
+
+<div class="toast" id="toast" hidden></div>
+
+<script src="app.js"></script>
+</body>
+</html>

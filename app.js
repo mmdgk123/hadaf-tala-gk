@@ -1,0 +1,340 @@
+'use strict';
+const KEY = 'hadaf-tala-v1';
+const TYPES = ['پراپ', 'ولت واقعی', 'کیف پول', 'صرافی'];
+const $ = s => document.querySelector(s);
+const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
+const num = v => { const n = parseFloat(String(v).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/,/g, '.')); return isNaN(n) ? null : n; };
+const fmt = n => '$' + Number(n || 0).toLocaleString('fa-IR', { maximumFractionDigits: 2 });
+const fmtPct = n => Number(n || 0).toLocaleString('fa-IR', { maximumFractionDigits: 1 }) + '٪';
+const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+const today = () => new Date().toISOString().slice(0, 10);
+const faDate = d => { try { return new Date(d + 'T00:00:00').toLocaleDateString('fa-IR'); } catch { return d; } };
+
+let state = load();
+let openHistory = new Set();
+
+function starter() {
+  return {
+    accounts: [
+      { id: uid(), name: 'پراپ فنفیکس', type: 'پراپ', start: 1000, goal: 1100, goldPct: 80, keep: 1000 },
+      { id: uid(), name: 'ولت واقعی', type: 'ولت واقعی', start: 35.51, goal: 80, goldPct: 80, keep: 40 },
+      { id: uid(), name: 'تتر', type: 'کیف پول', start: 0, goal: 100, goldPct: 80, keep: 0 }
+    ],
+    entries: []
+  };
+}
+function load() {
+  try {
+    const raw = localStorage.getItem(KEY);
+    if (!raw) { const s = starter(); localStorage.setItem(KEY, JSON.stringify(s)); return s; }
+    const s = JSON.parse(raw);
+    if (!Array.isArray(s.accounts) || !Array.isArray(s.entries)) throw 0;
+    return s;
+  } catch { return starter(); }
+}
+function save() { localStorage.setItem(KEY, JSON.stringify(state)); }
+function account(id) { return state.accounts.find(a => a.id === id); }
+function entryDelta(e) {
+  if (e.kind === 'trade') return e.result || 0;
+  if (e.kind === 'deposit') return e.amount || 0;
+  return -(e.amount || 0);
+}
+function balance(acc) {
+  return acc.start + state.entries.filter(e => e.accountId === acc.id).reduce((s, e) => s + entryDelta(e), 0);
+}
+
+let toastTimer;
+function toast(msg) {
+  const t = $('#toast');
+  t.textContent = msg; t.hidden = false;
+  t.style.animation = 'none'; void t.offsetWidth; t.style.animation = '';
+  clearTimeout(toastTimer);
+  toastTimer = setTimeout(() => { t.hidden = true; }, 2400);
+}
+function buzz() { if (navigator.vibrate) navigator.vibrate(12); }
+
+/* ---------- render ---------- */
+function render() {
+  const total = state.accounts.reduce((s, a) => s + balance(a), 0);
+  const tether = state.accounts.filter(a => a.type === 'کیف پول' || a.type === 'صرافی')
+    .reduce((s, a) => s + balance(a), 0);
+  $('#totalBalance').textContent = fmt(total);
+  $('#totalTether').textContent = fmt(tether);
+  $('#emptyMsg').hidden = state.accounts.length > 0;
+
+  $('#accounts').innerHTML = state.accounts.map((acc, i) => {
+    const bal = balance(acc);
+    const pct = acc.goal > 0 ? Math.max(0, Math.min(100, bal / acc.goal * 100)) : 0;
+    const reached = acc.goal > 0 && bal >= acc.goal;
+    const remain = Math.max(0, acc.goal - bal);
+    const withdrawable = Math.max(0, bal - acc.keep);
+    const goldShare = withdrawable * (acc.goldPct / 100);
+    const rest = withdrawable - goldShare;
+    return `<article class="account ${reached ? 'reached' : ''}" style="animation-delay:${i * 60}ms">
+      <div class="acc-head"><span class="acc-name">${esc(acc.name)}</span><span class="acc-type">${esc(acc.type)}</span></div>
+      <div class="acc-balance">${fmt(bal)}</div>
+      <div class="acc-goal-line"><span>هدف: ${fmt(acc.goal)}</span><span>${fmtPct(pct)}</span></div>
+      <div class="progress"><div style="width:${pct}%"></div></div>
+      ${reached
+        ? `<div class="goal-plan">
+             <div class="gp-title">هدف رسید 🎯</div>
+             <div class="gp-row"><span>مبلغ قابل برداشت</span><b>${fmt(withdrawable)}</b></div>
+             <div class="gp-row"><span>🪙 تبدیل به طلا (${fmtPct(acc.goldPct)})</span><b>${fmt(goldShare)}</b></div>
+             <div class="gp-row"><span>بقیه</span><b>${fmt(rest)}</b></div>
+             <div class="gp-row"><span>میمونه تو حساب</span><b>${fmt(acc.keep)}</b></div>
+             <button class="btn primary wide" data-act="goalWithdraw" data-id="${acc.id}">ثبت برداشت و هدف جدید</button>
+           </div>`
+        : `<div class="remaining">مانده تا هدف: <b>${fmt(remain)}</b></div>`}
+      <div class="acc-btns">
+        <button class="btn small" data-act="trade" data-id="${acc.id}">📈 معامله</button>
+        <button class="btn small" data-act="move" data-id="${acc.id}">⇅ واریز/برداشت</button>
+        <button class="btn small" data-act="history" data-id="${acc.id}">🕘 تاریخچه</button>
+        <button class="btn small" data-act="editAcc" data-id="${acc.id}">✏️ ویرایش</button>
+      </div>
+      ${openHistory.has(acc.id) ? historyHtml(acc) : ''}
+    </article>`;
+  }).join('');
+}
+
+function historyHtml(acc) {
+  const list = state.entries.filter(e => e.accountId === acc.id)
+    .slice().sort((a, b) => (b.date + b.id).localeCompare(a.date + a.id));
+  if (!list.length) return '<div class="history"><div class="hist-empty">هنوز چیزی ثبت نشده</div></div>';
+  return '<div class="history">' + list.map((e, i) => {
+    const d = entryDelta(e);
+    let icon, title, sub;
+    if (e.kind === 'trade') {
+      icon = e.dir === 'buy' ? '🟢' : '🔴';
+      title = `${e.dir === 'buy' ? 'بای' : 'سل'} ${Number(e.lot || 0).toLocaleString('fa-IR')} لات`;
+      sub = [faDate(e.date),
+        (e.entry != null && e.exit != null) ? `${Number(e.entry).toLocaleString('fa-IR')} ← ${Number(e.exit).toLocaleString('fa-IR')}` : '',
+        e.reason || ''].filter(Boolean).join(' • ');
+    } else if (e.kind === 'deposit') {
+      icon = '⬇️'; title = 'واریز'; sub = [faDate(e.date), e.note || ''].filter(Boolean).join(' • ');
+    } else {
+      icon = '⬆️'; title = 'برداشت'; sub = [faDate(e.date), e.note || ''].filter(Boolean).join(' • ');
+    }
+    return `<div class="entry" data-act="editEntry" data-id="${e.id}" style="animation-delay:${i * 35}ms">
+      <span class="e-icon">${icon}</span>
+      <span class="e-main"><span class="e-title">${esc(title)}</span><br><span class="e-sub">${esc(sub)}</span></span>
+      <span class="e-amt ${d >= 0 ? 'pos' : 'neg'}">${d >= 0 ? '+' : '−'}${fmt(Math.abs(d)).slice(1)}$</span>
+      <button class="e-del" data-act="delEntry" data-id="${e.id}" aria-label="حذف">🗑</button>
+    </div>`;
+  }).join('') + '</div>';
+}
+
+/* ---------- sheet ---------- */
+function openSheet(title, html, onSubmit) {
+  $('#sheetTitle').textContent = title;
+  const form = $('#sheetForm');
+  form.innerHTML = html;
+  $('#backdrop').hidden = false;
+  $('#sheet').hidden = false;
+  document.body.style.overflow = 'hidden';
+  form.onsubmit = ev => { ev.preventDefault(); onSubmit(new FormData(form), form); };
+  const first = form.querySelector('input:not([type=hidden])');
+  if (first && matchMedia('(pointer:fine)').matches) setTimeout(() => first.focus(), 350);
+}
+function closeSheet() {
+  $('#backdrop').hidden = true;
+  $('#sheet').hidden = true;
+  document.body.style.overflow = '';
+}
+$('#backdrop').addEventListener('click', closeSheet);
+
+const field = (label, inner, hint = '') =>
+  `<div class="field"><label>${label}</label>${inner}${hint ? `<div class="hint">${hint}</div>` : ''}</div>`;
+const numInput = (name, ph, val = '') =>
+  `<input class="num" name="${name}" type="text" inputmode="decimal" placeholder="${ph}" value="${val}" autocomplete="off">`;
+
+/* ---------- account form ---------- */
+function accountForm(acc) {
+  const isNew = !acc;
+  acc = acc || { name: '', type: 'پراپ', start: '', goal: '', goldPct: '', keep: '' };
+  openSheet(isNew ? 'حساب جدید' : 'ویرایش حساب', `
+    ${field('اسم حساب', `<input name="name" type="text" placeholder="مثلاً پراپ فنفیکس" value="${esc(acc.name)}" autocomplete="off">`)}
+    ${field('نوع حساب', `<select name="type">${TYPES.map(t => `<option ${t === acc.type ? 'selected' : ''}>${t}</option>`).join('')}</select>`)}
+    <div class="field-row">
+      ${field('موجودی شروع ($)', numInput('start', '1000', acc.start))}
+      ${field('هدف ($)', numInput('goal', '1100', acc.goal))}
+    </div>
+    <div class="field-row">
+      ${field('درصد تبدیل به طلا', numInput('goldPct', '80', acc.goldPct), 'خالی بذاری ۸۰٪ حساب میشه')}
+      ${field('بعد هدف تو حساب بمونه ($)', numInput('keep', 'مثل موجودی شروع', acc.keep), 'خالی بذاری = موجودی شروع')}
+    </div>
+    <button class="btn primary" type="submit">${isNew ? 'ساختن حساب' : 'ذخیره'}</button>
+    ${isNew ? '' : '<button class="btn danger-wide" type="button" id="delAcc">حذف حساب</button>'}
+  `, fd => {
+    const name = String(fd.get('name') || '').trim();
+    const start = num(fd.get('start')), goal = num(fd.get('goal'));
+    if (!name) return toast('اسم حساب رو بنویس');
+    if (start === null) return toast('موجودی شروع رو بنویس');
+    if (goal === null || goal <= 0) return toast('هدف رو بنویس');
+    const goldPct = num(fd.get('goldPct'));
+    const keep = num(fd.get('keep'));
+    const data = {
+      name, type: fd.get('type'), start, goal,
+      goldPct: goldPct === null ? 80 : Math.max(0, Math.min(100, goldPct)),
+      keep: keep === null ? start : keep
+    };
+    if (isNew) { state.accounts.push({ id: uid(), ...data }); toast('حساب ساخته شد ✅'); }
+    else { Object.assign(acc, data); toast('ذخیره شد ✅'); }
+    save(); closeSheet(); render(); buzz();
+  });
+  const del = $('#delAcc');
+  if (del) del.onclick = () => {
+    if (!confirm(`حساب «${acc.name}» و همه تاریخچه‌ش حذف بشه؟`)) return;
+    state.accounts = state.accounts.filter(a => a.id !== acc.id);
+    state.entries = state.entries.filter(e => e.accountId !== acc.id);
+    save(); closeSheet(); render(); toast('حساب حذف شد'); buzz();
+  };
+}
+
+/* ---------- trade form ---------- */
+function tradeForm(acc, entry) {
+  const isNew = !entry;
+  entry = entry || { date: today(), dir: 'buy', lot: '', entry: '', exit: '', result: '', reason: '' };
+  let dir = entry.dir;
+  let resultTouched = !isNew;
+  openSheet((isNew ? 'ثبت معامله — ' : 'ویرایش معامله — ') + acc.name, `
+    ${field('جهت', `<div class="seg" id="dirSeg">
+      <button type="button" data-dir="buy">🟢 بای</button>
+      <button type="button" data-dir="sell">🔴 سل</button></div>`)}
+    <div class="field-row">
+      ${field('لات', numInput('lot', '0.01', entry.lot))}
+      ${field('تاریخ', `<input name="date" type="date" value="${entry.date || today()}">`)}
+    </div>
+    <div class="field-row">
+      ${field('قیمت ورود', numInput('entry', '3713', entry.entry ?? ''))}
+      ${field('قیمت خروج', numInput('exit', '3728', entry.exit ?? ''))}
+    </div>
+    ${field('نتیجه ($)', numInput('result', 'خودکار حساب میشه', entry.result), 'از ورود و خروج خودکار حساب میشه؛ دستی هم میتونی عوضش کنی')}
+    ${field('دلیل ورود', `<input name="reason" type="text" placeholder="چرا وارد شدی؟" value="${esc(entry.reason || '')}" autocomplete="off">`)}
+    <button class="btn primary" type="submit">${isNew ? 'ثبت معامله' : 'ذخیره'}</button>
+  `, (fd, form) => {
+    const lot = num(fd.get('lot'));
+    const en = num(fd.get('entry')), ex = num(fd.get('exit'));
+    let result = num(fd.get('result'));
+    if (result === null && lot !== null && en !== null && ex !== null)
+      result = (dir === 'buy' ? ex - en : en - ex) * lot * 100;
+    if (result === null) return toast('نتیجه معامله رو بنویس یا ورود و خروج رو کامل کن');
+    const data = {
+      accountId: acc.id, kind: 'trade', date: fd.get('date') || today(), dir,
+      lot: lot ?? 0, entry: en, exit: ex, result: Math.round(result * 100) / 100,
+      reason: String(fd.get('reason') || '').trim()
+    };
+    if (isNew) { state.entries.push({ id: uid(), ...data }); toast(result >= 0 ? 'معامله ثبت شد 🎉' : 'معامله ثبت شد'); }
+    else { Object.assign(entry, data); toast('ذخیره شد ✅'); }
+    save(); openHistory.add(acc.id); closeSheet(); render(); buzz();
+  });
+
+  const form = $('#sheetForm');
+  const seg = form.querySelector('#dirSeg');
+  const paint = () => seg.querySelectorAll('button').forEach(b =>
+    b.className = b.dataset.dir === dir ? (dir === 'buy' ? 'on-buy' : 'on-sell') : '');
+  const recalc = () => {
+    if (resultTouched) return;
+    const lot = num(form.lot.value), en = num(form.entry.value), ex = num(form.exit.value);
+    if (lot !== null && en !== null && ex !== null)
+      form.result.value = String(Math.round((dir === 'buy' ? ex - en : en - ex) * lot * 100 * 100) / 100);
+  };
+  seg.querySelectorAll('button').forEach(b => b.onclick = () => { dir = b.dataset.dir; paint(); recalc(); buzz(); });
+  ['lot', 'entry', 'exit'].forEach(n => form[n].addEventListener('input', recalc));
+  form.result.addEventListener('input', () => { resultTouched = form.result.value.trim() !== ''; });
+  paint();
+}
+
+/* ---------- deposit / withdraw form ---------- */
+function moveForm(acc, entry) {
+  const isNew = !entry;
+  entry = entry || { kind: 'deposit', date: today(), amount: '', note: '' };
+  let kind = entry.kind === 'withdraw' ? 'withdraw' : 'deposit';
+  openSheet((isNew ? 'واریز / برداشت — ' : 'ویرایش — ') + acc.name, `
+    ${field('نوع', `<div class="seg" id="kindSeg">
+      <button type="button" data-kind="deposit">⬇️ واریز</button>
+      <button type="button" data-kind="withdraw">⬆️ برداشت</button></div>`)}
+    <div class="field-row">
+      ${field('مبلغ ($)', numInput('amount', '50', entry.amount))}
+      ${field('تاریخ', `<input name="date" type="date" value="${entry.date || today()}">`)}
+    </div>
+    ${field('توضیح', `<input name="note" type="text" placeholder="مثلاً برداشت سود" value="${esc(entry.note || '')}" autocomplete="off">`)}
+    <button class="btn primary" type="submit">${isNew ? 'ثبت' : 'ذخیره'}</button>
+  `, fd => {
+    const amount = num(fd.get('amount'));
+    if (amount === null || amount <= 0) return toast('مبلغ رو بنویس');
+    const data = { accountId: acc.id, kind, date: fd.get('date') || today(), amount, note: String(fd.get('note') || '').trim() };
+    if (isNew) { state.entries.push({ id: uid(), ...data }); toast(kind === 'deposit' ? 'واریز ثبت شد ✅' : 'برداشت ثبت شد ✅'); }
+    else { Object.assign(entry, data); toast('ذخیره شد ✅'); }
+    save(); openHistory.add(acc.id); closeSheet(); render(); buzz();
+  });
+  const seg = $('#sheetForm').querySelector('#kindSeg');
+  const paint = () => seg.querySelectorAll('button').forEach(b => b.className = b.dataset.kind === kind ? 'on' : '');
+  seg.querySelectorAll('button').forEach(b => b.onclick = () => { kind = b.dataset.kind; paint(); buzz(); });
+  paint();
+}
+
+/* ---------- actions ---------- */
+document.addEventListener('click', ev => {
+  const btn = ev.target.closest('[data-act]');
+  if (!btn) return;
+  const { act, id } = btn.dataset;
+  if (act === 'delEntry') {
+    ev.stopPropagation();
+    if (!confirm('این مورد حذف بشه؟')) return;
+    state.entries = state.entries.filter(e => e.id !== id);
+    save(); render(); toast('حذف شد'); buzz();
+    return;
+  }
+  if (act === 'editEntry') {
+    const e = state.entries.find(x => x.id === id);
+    if (!e) return;
+    const acc = account(e.accountId);
+    if (e.kind === 'trade') tradeForm(acc, e); else moveForm(acc, e);
+    return;
+  }
+  const acc = account(id);
+  if (!acc) return;
+  if (act === 'trade') tradeForm(acc);
+  else if (act === 'move') moveForm(acc);
+  else if (act === 'editAcc') accountForm(acc);
+  else if (act === 'history') {
+    openHistory.has(id) ? openHistory.delete(id) : openHistory.add(id);
+    render(); buzz();
+  } else if (act === 'goalWithdraw') {
+    const bal = balance(acc);
+    const withdrawable = Math.round(Math.max(0, bal - acc.keep) * 100) / 100;
+    if (withdrawable <= 0) return toast('مبلغی برای برداشت نیست');
+    if (!confirm(`${fmt(withdrawable)} برداشت ثبت بشه؟`)) return;
+    state.entries.push({ id: uid(), accountId: acc.id, kind: 'withdraw', date: today(), amount: withdrawable, note: 'برداشت سود هدف 🎯' });
+    save(); render(); toast('برداشت ثبت شد 🎯'); buzz();
+    setTimeout(() => accountForm(acc), 350);
+  }
+});
+
+$('#addAccountBtn').onclick = () => accountForm(null);
+
+/* ---------- backup ---------- */
+$('#exportBtn').onclick = () => {
+  const blob = new Blob([JSON.stringify(state, null, 2)], { type: 'application/json' });
+  const a = document.createElement('a');
+  a.href = URL.createObjectURL(blob);
+  a.download = 'hadaf-tala-backup-' + today() + '.json';
+  a.click();
+  setTimeout(() => URL.revokeObjectURL(a.href), 4000);
+  toast('پشتیبان دانلود شد ✅'); buzz();
+};
+$('#importBtn').onclick = () => $('#importFile').click();
+$('#importFile').addEventListener('change', ev => {
+  const file = ev.target.files[0];
+  ev.target.value = '';
+  if (!file) return;
+  file.text().then(txt => {
+    const data = JSON.parse(txt);
+    if (!Array.isArray(data.accounts) || !Array.isArray(data.entries)) throw 0;
+    if (!confirm('داده‌های فعلی با این پشتیبان جایگزین بشه؟')) return;
+    state = data; save(); render(); toast('بازیابی شد ✅'); buzz();
+  }).catch(() => toast('فایل پشتیبان معتبر نیست'));
+});
+
+render();
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('sw.js').catch(() => {});
