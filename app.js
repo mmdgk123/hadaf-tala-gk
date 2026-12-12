@@ -21,9 +21,11 @@ function starter() {
     accounts: [
       { id: uid(), name: 'پراپ فنفیکس', type: 'پراپ', start: 1000, goal: 1100, keep: 1000, ddDaily: 5, ddTotal: 12, phase: 'p1', maxTrades: 2, lossCap: 20 },
       { id: uid(), name: 'ولت واقعی', type: 'ولت واقعی', start: 35.51, goal: 80, keep: 40 },
-      { id: uid(), name: 'تتر', type: 'کیف پول', start: 0, goal: 100, keep: 0 }
+      { id: uid(), name: 'تراست ولت', type: 'کیف پول', start: 0, goal: 100, keep: 0 },
+      { id: uid(), name: 'بیت‌پین', type: 'صرافی', start: 50.9, goal: 100, keep: 0 }
     ],
-    entries: []
+    entries: [],
+    seededBitpin: true
   };
 }
 function load() {
@@ -32,6 +34,16 @@ function load() {
     if (!raw) { const s = starter(); localStorage.setItem(KEY, JSON.stringify(s)); return s; }
     const s = JSON.parse(raw);
     if (!Array.isArray(s.accounts) || !Array.isArray(s.entries)) throw 0;
+    let changed = false;
+    const starterTether = s.accounts.find(a => a.name === 'تتر' && a.type === 'کیف پول' && a.start === 0 && a.goal === 100);
+    if (starterTether) { starterTether.name = 'تراست ولت'; changed = true; }
+    if (!s.seededBitpin) {
+      if (!s.accounts.some(a => a.type === 'صرافی'))
+        s.accounts.push({ id: uid(), name: 'بیت‌پین', type: 'صرافی', start: 50.9, goal: 100, keep: 0 });
+      s.seededBitpin = true;
+      changed = true;
+    }
+    if (changed) localStorage.setItem(KEY, JSON.stringify(s));
     return s;
   } catch { return starter(); }
 }
@@ -152,8 +164,9 @@ function renderCoin() {
   const el = $('#coinBody');
   if (!el) return;
   if (!rates) { el.innerHTML = '<div class="hist-empty">نرخ سکه در دسترس نیست</div>'; return; }
-  const tether = state.accounts.filter(a => a.type === 'کیف پول' || a.type === 'صرافی')
-    .reduce((s, a) => s + balance(a), 0);
+  const wallets = state.accounts.filter(a => a.type === 'کیف پول');
+  const trust = wallets.find(a => a.name === 'تراست ولت') || wallets[0];
+  const tether = trust ? balance(trust) : 0;
   const coin = rates.coinToman, dollar = rates.dollarToman;
   const mine = tether * dollar;
   const remainT = Math.max(0, coin - mine);
@@ -163,7 +176,7 @@ function renderCoin() {
   const usdt = n => n.toLocaleString('fa-IR', { maximumFractionDigits: 2 }) + ' تتر';
   el.innerHTML = `
     <div class="gp-row"><span>سکه یک گرمی (تقریبی)</span><b>${tom(coin)}</b></div>
-    <div class="gp-row"><span>تتر تو</span><b>${tom(mine)} (${usdt(tether)})</b></div>
+    <div class="gp-row"><span>موجودی تراست ولت</span><b>${tom(mine)} (${usdt(tether)})</b></div>
     <div class="progress"><div style="width:${pct}%"></div></div>
     ${remainT <= 0
       ? '<div class="remaining">به سکه رسیدی 🎯</div>'
@@ -183,10 +196,7 @@ function buzz() { if (navigator.vibrate) navigator.vibrate(12); }
 /* ---------- render ---------- */
 function render() {
   const total = state.accounts.reduce((s, a) => s + balance(a), 0);
-  const tether = state.accounts.filter(a => a.type === 'کیف پول' || a.type === 'صرافی')
-    .reduce((s, a) => s + balance(a), 0);
   $('#totalBalance').textContent = fmt(total);
-  $('#totalTether').textContent = fmt(tether);
   $('#emptyMsg').hidden = state.accounts.length > 0;
 
   $('#accounts').innerHTML = state.accounts.map((acc, i) => {
