@@ -23,7 +23,7 @@ function starter() {
       { id: uid(), name: 'ولت واقعی', type: 'ولت واقعی', start: 35.51, goal: 80, keep: 40 },
       { id: uid(), name: 'تراست ولت', type: 'کیف پول', start: 0, goal: 100, keep: 0 },
       { id: uid(), name: 'بیت‌پین', type: 'صرافی', start: 50.9, goal: 100, keep: 0 },
-      { id: uid(), name: 'تورنمنت ای‌پلنت', type: 'پراپ', start: 1000, goal: 2000, keep: 1000, ddDaily: 10, ddTotal: 15, phase: 'tournament', maxTrades: 3, lossCap: 100 }
+      { id: uid(), name: 'تورنمنت ای‌پلنت', type: 'پراپ', start: 1000, goal: 5000, keep: 1000, ddDaily: 10, ddTotal: 15, phase: 'tournament', maxTrades: 3, lossCap: 100 }
     ],
     entries: [],
     seededBitpin: true,
@@ -47,8 +47,14 @@ function load() {
     }
     if (!s.seededTournament) {
       if (!s.accounts.some(a => a.name && a.name.includes('تورنمنت')))
-        s.accounts.push({ id: uid(), name: 'تورنمنت ای‌پلنت', type: 'پراپ', start: 1000, goal: 2000, keep: 1000, ddDaily: 10, ddTotal: 15, phase: 'tournament', maxTrades: 3, lossCap: 100 });
+        s.accounts.push({ id: uid(), name: 'تورنمنت ای‌پلنت', type: 'پراپ', start: 1000, goal: 5000, keep: 1000, ddDaily: 10, ddTotal: 15, phase: 'tournament', maxTrades: 3, lossCap: 100 });
       s.seededTournament = true;
+      changed = true;
+    }
+    if (!s.tournamentGoal5k) {
+      const t = s.accounts.find(a => a.name === 'تورنمنت ای‌پلنت' && a.goal === 2000);
+      if (t) t.goal = 5000;
+      s.tournamentGoal5k = true;
       changed = true;
     }
     if (changed) localStorage.setItem(KEY, JSON.stringify(s));
