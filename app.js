@@ -1,7 +1,7 @@
 'use strict';
 const KEY = 'hadaf-tala-v1';
 const TYPES = ['پراپ', 'ولت واقعی', 'کیف پول', 'صرافی'];
-const PHASES = { p1: 'مرحله اول', p2: 'مرحله دوم', funded: 'حساب واقعی' };
+const PHASES = { p1: 'مرحله اول', p2: 'مرحله دوم', funded: 'حساب واقعی', tournament: 'تورنمنت' };
 const $ = s => document.querySelector(s);
 const uid = () => Date.now().toString(36) + Math.random().toString(36).slice(2, 8);
 const num = v => { const n = parseFloat(String(v).replace(/[۰-۹]/g, d => '۰۱۲۳۴۵۶۷۸۹'.indexOf(d)).replace(/,/g, '.')); return isNaN(n) ? null : n; };
@@ -22,10 +22,12 @@ function starter() {
       { id: uid(), name: 'پراپ فنفیکس', type: 'پراپ', start: 1000, goal: 1100, keep: 1000, ddDaily: 5, ddTotal: 12, phase: 'p1', maxTrades: 2, lossCap: 20 },
       { id: uid(), name: 'ولت واقعی', type: 'ولت واقعی', start: 35.51, goal: 80, keep: 40 },
       { id: uid(), name: 'تراست ولت', type: 'کیف پول', start: 0, goal: 100, keep: 0 },
-      { id: uid(), name: 'بیت‌پین', type: 'صرافی', start: 50.9, goal: 100, keep: 0 }
+      { id: uid(), name: 'بیت‌پین', type: 'صرافی', start: 50.9, goal: 100, keep: 0 },
+      { id: uid(), name: 'تورنمنت ای‌پلنت', type: 'پراپ', start: 1000, goal: 2000, keep: 1000, ddDaily: 10, ddTotal: 15, phase: 'tournament', maxTrades: 3, lossCap: 100 }
     ],
     entries: [],
-    seededBitpin: true
+    seededBitpin: true,
+    seededTournament: true
   };
 }
 function load() {
@@ -41,6 +43,12 @@ function load() {
       if (!s.accounts.some(a => a.type === 'صرافی'))
         s.accounts.push({ id: uid(), name: 'بیت‌پین', type: 'صرافی', start: 50.9, goal: 100, keep: 0 });
       s.seededBitpin = true;
+      changed = true;
+    }
+    if (!s.seededTournament) {
+      if (!s.accounts.some(a => a.name && a.name.includes('تورنمنت')))
+        s.accounts.push({ id: uid(), name: 'تورنمنت ای‌پلنت', type: 'پراپ', start: 1000, goal: 2000, keep: 1000, ddDaily: 10, ddTotal: 15, phase: 'tournament', maxTrades: 3, lossCap: 100 });
+      s.seededTournament = true;
       changed = true;
     }
     if (changed) localStorage.setItem(KEY, JSON.stringify(s));
@@ -352,7 +360,7 @@ function accountForm(acc) {
   typeSel.addEventListener('change', paintDd);
   phaseSel.addEventListener('change', () => {
     const start = num(form.start.value);
-    if (start !== null && phaseSel.value !== 'funded')
+    if (start !== null && (phaseSel.value === 'p1' || phaseSel.value === 'p2'))
       form.goal.value = String(Math.round(start * (phaseSel.value === 'p1' ? 1.10 : 1.05) * 100) / 100);
   });
   paintDd();
