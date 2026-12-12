@@ -26,6 +26,13 @@ h1 { font-size: 22px; margin: 0; font-weight: 800; }
   box-shadow: 0 4px 14px rgba(245,197,66,.35);
 }
 .summary { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 8px 0 12px; }
+.prices { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; margin: 4px 0 2px; }
+.price-chip {
+  background: var(--card); border: 1px solid var(--line); border-radius: 999px;
+  padding: 8px 14px; display: flex; align-items: center; justify-content: space-between; gap: 8px;
+  font-size: 13.5px; color: var(--muted); animation: rise .45s cubic-bezier(.2,.9,.3,1) both;
+}
+.price-chip b { color: var(--gold); font-size: 15px; font-weight: 800; white-space: nowrap; }
 .sum-card {
   background: var(--card); border: 1px solid var(--line); border-radius: var(--radius);
   padding: 14px; display: flex; flex-direction: column; gap: 5px;
@@ -81,6 +88,35 @@ h1 { font-size: 22px; margin: 0; font-weight: 800; }
 .dd-bar > div.ok { background: var(--green); }
 .dd-bar > div.warn { background: var(--amber); }
 .dd-bar > div.danger { background: var(--red); }
+.day-line {
+  display: flex; justify-content: space-between; align-items: baseline;
+  font-size: 14px; color: var(--muted); margin-top: 12px;
+}
+.day-line b, .day-line .pos, .day-line .neg { font-weight: 800; font-size: 15px; }
+.day-line.done { color: var(--red); font-weight: 800; }
+.day-banner {
+  margin-top: 12px; background: rgba(255,90,90,.14); border: 1px solid var(--red);
+  color: var(--red); font-weight: 900; font-size: 16px; text-align: center;
+  border-radius: 13px; padding: 10px; animation: pop .4s cubic-bezier(.2,1.4,.4,1) both;
+}
+.stats { margin-top: 22px; }
+.stats-title { font-size: 18px; font-weight: 800; margin: 0 0 10px; }
+.chips { display: flex; gap: 7px; flex-wrap: wrap; margin-bottom: 12px; }
+.chip {
+  font-family: inherit; font-size: 13.5px; font-weight: 700; cursor: pointer;
+  background: var(--card2); color: var(--muted); border: 1px solid var(--line);
+  border-radius: 999px; padding: 7px 14px; transition: transform .12s ease;
+}
+.chip:active { transform: scale(.95); }
+.chip.on { background: rgba(245,197,66,.16); color: var(--gold); border-color: var(--gold); }
+.stat-grid { display: grid; grid-template-columns: 1fr 1fr; gap: 10px; }
+.stat-tile {
+  background: var(--card); border: 1px solid var(--line); border-radius: 15px;
+  padding: 12px 14px; display: flex; flex-direction: column; gap: 4px;
+  animation: rise .4s cubic-bezier(.2,.9,.3,1) both;
+}
+.stat-tile span { color: var(--muted); font-size: 12.5px; }
+.stat-tile b { font-size: 17px; font-weight: 800; }
 .goal-plan {
   margin-top: 12px; background: rgba(245,197,66,.09); border: 1px dashed rgba(245,197,66,.55);
   border-radius: 14px; padding: 12px 14px; animation: pop .4s cubic-bezier(.2,1.4,.4,1) both;
